@@ -3,19 +3,18 @@ package com.shopassist.order;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
-import com.shopassist.tool.Tool;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.JsonNode;
 
 /**
  * Reads one order. It does not check whose order it is: anyone who knows a number can ask.
  * That is acceptable only because the orders are made up. Day 12 adds the check.
  */
 @Component
-public class OrderLookupTool implements Tool {
+public class OrderLookupTool {
 
     private final OrderStore orders;
 
@@ -23,38 +22,18 @@ public class OrderLookupTool implements Tool {
         this.orders = orders;
     }
 
-    @Override
-    public String name() {
-        return "look_up_order";
-    }
-
-    @Override
-    public String description() {
-        return "Returns the product, price, status and dates of one order. "
-                + "Use it whenever the customer gives an order number. Do not call it without one.";
-    }
-
-    @Override
-    public Map<String, Object> parameters() {
-        return Map.of(
-                "type", "object",
-                "properties", Map.of("orderNumber", Map.of(
-                        "type", "string",
-                        "description", "The digits of the order number, for example 1234")),
-                "required", List.of("orderNumber"));
-    }
-
-    @Override
-    public Object run(JsonNode arguments) {
-        var number = arguments.path("orderNumber").asString("").strip().replaceFirst("^#\\s*", "");
+    /** Spring AI builds the JSON schema from this signature. The model reads both descriptions. */
+    @Tool(name = "look_up_order", description = "Returns the product, price, status and dates of one order. "
+            + "Use it whenever the customer gives an order number. Do not call it without one.")
+    public Map<String, Object> lookUpOrder(
+            @ToolParam(description = "The digits of the order number, for example 1234") String orderNumber) {
+        var number = orderNumber == null ? "" : orderNumber.strip().replaceFirst("^#\\s*", "");
         if (number.isEmpty()) {
             return Map.of("error", "orderNumber is missing. Ask the customer for it.");
         }
-        var order = orders.find(number);
-        if (order.isEmpty()) {
-            return Map.of("error", "There is no order with number " + number);
-        }
-        return describe(order.get());
+        return orders.find(number)
+                .map(OrderLookupTool::describe)
+                .orElseGet(() -> Map.of("error", "There is no order with number " + number));
     }
 
     private static Map<String, Object> describe(Order order) {

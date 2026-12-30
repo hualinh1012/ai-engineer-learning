@@ -1,21 +1,25 @@
 package com.shopassist.extract;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.regex.Pattern;
 
-import com.shopassist.extract.SupportRequest.Intent;
-import com.shopassist.llm.ChatMessage;
-import com.shopassist.llm.LlmClient;
+import com.shopassist.llm.ModelException;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.SystemMessage;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.converter.BeanOutputConverter;
+import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.stereotype.Component;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Turns a customer message into a {@link SupportRequest}.
  * The schema makes a usable answer likely. Only the checks in {@link #parse} make it safe to use.
+ * Spring AI has its own retry, {@code entity(type, spec -> spec.validateSchema())}. It checks the shape
+ * only, so it cannot know that an order number is made up, and that is why this loop is still here.
  */
 @Component
 public class RequestExtractor {
@@ -34,62 +38,71 @@ public class RequestExtractor {
             Never guess a value that is not in the message.
             """;
 
-    /** Written by hand to show what a schema is. Spring AI derives it from the record on Day 5. */
-    private static final Map<String, Object> SCHEMA = Map.of(
-            "type", "object",
-            "properties", Map.of(
-                    "intent", Map.of("type", "string", "enum", Arrays.stream(Intent.values()).map(Enum::name).toList()),
-                    "orderNumber", Map.of("type", List.of("string", "null")),
-                    "product", Map.of("type", List.of("string", "null")),
-                    "summary", Map.of("type", "string")),
-            "required", List.of("intent", "orderNumber", "product", "summary"),
-            "additionalProperties", false);
+    /** Makes the schema from the record, and the record from the answer. */
+    private static final BeanOutputConverter<SupportRequest> CONVERTER =
+            new BeanOutputConverter<>(SupportRequest.class);
 
-    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private final ChatClient client;
 
-    private final LlmClient llm;
-
-    public RequestExtractor(LlmClient llm) {
-        this.llm = llm;
+    public RequestExtractor(ChatClient.Builder client) {
+        this.client = client.build();
     }
 
     public Extraction extract(String message) {
-        var messages = new ArrayList<ChatMessage>();
-        messages.add(new ChatMessage("system", INSTRUCTIONS));
-        messages.add(new ChatMessage("user", message));
+        var messages = new ArrayList<Message>();
+        messages.add(new SystemMessage(INSTRUCTIONS));
+        messages.add(new UserMessage(message));
 
         int promptTokens = 0;
         int completionTokens = 0;
         String problem = null;
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            var reply = llm.completeJson(messages, "support_request", SCHEMA);
-            promptTokens += reply.promptTokens();
-            completionTokens += reply.completionTokens();
-            if ("length".equals(reply.finishReason())) {
+            var reply = call(messages);
+            promptTokens += reply.getMetadata().getUsage().getPromptTokens();
+            completionTokens += reply.getMetadata().getUsage().getCompletionTokens();
+            if ("length".equalsIgnoreCase(reply.getResult().getMetadata().getFinishReason())) {
                 // The next answer would hit the same limit, so a retry only costs money.
                 throw new ExtractionException("The answer was cut off at the token limit");
             }
 
-            var answer = reply.content() == null ? "" : reply.content();
+            var text = reply.getResult().getOutput().getText();
+            var answer = text == null ? "" : text;
             try {
                 return new Extraction(parse(answer, message), attempt, promptTokens, completionTokens);
             } catch (BadOutputException e) {
                 problem = e.getMessage();
                 // At temperature 0 the same question gets the same answer. The reason makes it a new one.
-                messages.add(new ChatMessage("assistant", answer));
-                messages.add(new ChatMessage("user",
+                messages.add(new AssistantMessage(answer));
+                messages.add(new UserMessage(
                         "Your answer was rejected: " + problem + ". Return the corrected JSON only."));
             }
         }
         throw new ExtractionException("No usable answer after " + MAX_ATTEMPTS + " attempts: " + problem);
     }
 
+    private ChatResponse call(List<Message> messages) {
+        ChatResponse reply;
+        try {
+            reply = client.prompt()
+                    .messages(messages)
+                    .options(OpenAiChatOptions.builder().temperature(0.0).outputSchema(CONVERTER.getJsonSchema()))
+                    .call()
+                    .chatResponse();
+        } catch (RuntimeException e) {
+            throw new ModelException("The model call failed", e);
+        }
+        if (reply == null || reply.getResult() == null) {
+            throw new ModelException("The model returned no answer", null);
+        }
+        return reply;
+    }
+
     /** Three questions: is it JSON of the right shape, is it complete, and does it match the message? */
     private static SupportRequest parse(String answer, String message) {
         SupportRequest raw;
         try {
-            raw = JSON.readValue(answer, SupportRequest.class);
-        } catch (JacksonException e) {
+            raw = CONVERTER.convert(answer);
+        } catch (RuntimeException e) {
             throw new BadOutputException("it is not valid JSON for the schema");
         }
         if (raw == null || raw.intent() == null) {

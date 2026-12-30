@@ -4,12 +4,7 @@ import java.time.Duration;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+/** The settings that Spring AI does not have. The others are under "spring.ai". */
 @ConfigurationProperties("llm")
-public record LlmProperties(
-        String baseUrl,
-        String apiKey,
-        String model,
-        String reasoningEffort,
-        Duration timeout,
-        Duration idleTimeout) {
+public record LlmProperties(Duration timeout, Duration idleTimeout) {
 }

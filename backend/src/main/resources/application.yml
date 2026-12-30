@@ -5,16 +5,30 @@ spring:
   threads:
     virtual:
       enabled: true
+  ai:
+    # Any OpenAI-compatible endpoint works. The defaults use Ollama on your machine.
+    openai:
+      base-url: ${LLM_BASE_URL:http://localhost:11434/v1}
+      api-key: ${LLM_API_KEY:ollama}
+      timeout: ${llm.timeout}
+      # The default is 3 silent retries, which can make a customer wait four times as long.
+      max-retries: 0
+      chat:
+        model: ${LLM_MODEL:qwen3:8b}
+        max-tokens: 800
+        # "none" turns off the model's thinking step, for speed. Set it to empty to
+        # leave the field out, which some cloud providers and models need.
+        reasoning-effort: ${LLM_REASONING_EFFORT:none}
+        # Without this, a streamed answer does not say how many tokens it used.
+        stream-options:
+          include-usage: true
+    tools:
+      limits:
+        # The default is 40 calls per tool and 150 in total for one answer.
+        max-total-tool-calls: 8
 
-# Any OpenAI-compatible endpoint works. The defaults use Ollama on your machine.
 llm:
-  base-url: ${LLM_BASE_URL:http://localhost:11434/v1}
-  api-key: ${LLM_API_KEY:ollama}
-  model: ${LLM_MODEL:qwen3:8b}
-  # "none" turns off the model's thinking step, for speed. Set it to empty to
-  # leave the field out, which some cloud providers and models need.
-  reasoning-effort: ${LLM_REASONING_EFFORT:none}
-  # The longest one model call may take, including loading the model.
+  # The longest a whole answer may take, including loading the model and running tools.
   timeout: 120s
-  # The longest silence once the model has started to respond.
-  idle-timeout: 30s
+  # The longest silence after the first sign of life. A tool call is silent too.
+  idle-timeout: 60s

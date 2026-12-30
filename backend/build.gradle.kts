@@ -18,12 +18,15 @@ repositories {
     mavenCentral()
 }
 
-// There is no AI library yet, on purpose. Spring AI arrives on Day 5.
 dependencies {
     // Supplies the versions for the Spring Boot dependencies below.
     implementation(platform(SpringBootPlugin.BOM_COORDINATES))
 
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
+
+    // Talks to any OpenAI-compatible endpoint, so it works with Ollama too.
+    implementation(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
+    implementation("org.springframework.ai:spring-ai-starter-model-openai")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

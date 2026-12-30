@@ -1,4 +1,4 @@
-package com.shopassist.tool;
+package com.shopassist.chat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -9,38 +9,26 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.shopassist.llm.ChatMessage;
 import com.shopassist.llm.FakeModel;
-import com.shopassist.llm.LlmReply;
+import com.shopassist.llm.ModelException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import tools.jackson.databind.JsonNode;
+import org.springframework.ai.tool.annotation.Tool;
 
 @Timeout(10)
-class ToolLoopTest {
+class AssistantToolTest {
 
     /** Repeats its argument, or fails when told to. */
-    private static final Tool ECHO = new Tool() {
-        public String name() {
-            return "echo";
-        }
+    static class Echo {
 
-        public String description() {
-            return "Repeats a word";
-        }
-
-        public Map<String, Object> parameters() {
-            return Map.of("type", "object");
-        }
-
-        public Object run(JsonNode arguments) {
-            var word = arguments.path("word").asString();
-            if (word.equals("crash")) {
+        @Tool(description = "Repeats a word")
+        Map<String, Object> echo(String word) {
+            if ("crash".equals(word)) {
                 throw new IllegalStateException("secret database password");
             }
-            return Map.of("echoed", word);
+            return Map.of("echoed", String.valueOf(word));
         }
-    };
+    }
 
     private final List<String> texts = new ArrayList<>();
     private final List<ToolUse> uses = new ArrayList<>();
@@ -90,21 +78,12 @@ class ToolLoopTest {
     }
 
     @Test
-    void keepsCallsApartWhenAServerGivesThemTheSameIndex() throws Exception {
-        try (var model = FakeModel.streaming(stream -> {
-            stream.toolCall(0, "a", "echo", "{\"word\":\"one\"}");
-            stream.toolCall(0, "b", "echo", "{\"word\":\"two\"}");
-            stream.send(FakeModel.FINISH);
-        }, FakeModel.says("Done"))) {
-            run(model);
+    void failsWhenTheModelAsksForAToolThatDoesNotExist() throws Exception {
+        try (var model = FakeModel.streaming(FakeModel.calls("delete_everything", "{}"))) {
+            assertThrows(ModelException.class, () -> run(model));
 
-            assertEquals(2, uses.size());
+            assertEquals(List.of(), uses);
         }
-    }
-
-    @Test
-    void tellsTheModelThatAToolDoesNotExist() throws Exception {
-        assertErrorForTheModel("delete_everything", "{}", "delete_everything");
     }
 
     @Test
@@ -119,24 +98,13 @@ class ToolLoopTest {
     }
 
     @Test
-    void stopsOfferingToolsToAModelThatNeverStopsAsking() throws Exception {
-        try (var model = FakeModel.streaming(
-                FakeModel.calls("echo", "{}"), FakeModel.calls("echo", "{}"), FakeModel.calls("echo", "{}"),
-                FakeModel.calls("echo", "{}"), FakeModel.says("I give up"))) {
-            assertEquals("I give up", run(model).content());
+    void givesUpOnAModelThatNeverStopsAsking() throws Exception {
+        try (var model = FakeModel.streaming(FakeModel.calls("echo", "{\"word\":\"again\"}"))) {
+            assertThrows(ModelException.class, () -> run(model));
 
-            assertEquals(5, model.receivedBodies.size());
-            assertTrue(model.receivedBodies.get(3).contains("\"tools\":"));
-            assertFalse(model.receivedBodies.get(4).contains("\"tools\":"));
-        }
-    }
-
-    @Test
-    void failsWhenTheModelStillAsksWithoutBeingOfferedTools() throws Exception {
-        try (var model = FakeModel.streaming(FakeModel.calls("echo", "{}"))) {
-            assertThrows(IllegalStateException.class, () -> run(model));
-
-            assertEquals(5, model.receivedBodies.size());
+            assertEquals(8, uses.size());
+            assertEquals(9, model.receivedBodies.size());
+            assertEquals(List.of(), texts, "the customer must not see the internal limit message");
         }
     }
 
@@ -161,8 +129,8 @@ class ToolLoopTest {
         }
     }
 
-    private LlmReply run(FakeModel model) {
-        return new ToolLoop(model.client(), List.of(ECHO))
-                .run(List.of(new ChatMessage("user", "Hi")), 0, texts::add, uses::add);
+    private AssistantReply run(FakeModel model) {
+        return new Assistant(model.chatClient(), FakeModel.timeouts(), FakeModel.calls(), new Echo())
+                .answer(List.of(new ChatMessage("user", "Hi")), 0, texts::add, uses::add);
     }
 }

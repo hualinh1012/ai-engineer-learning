@@ -1,9 +1,9 @@
 package com.shopassist.llm;
 
 /** The model was silent for too long, or the whole answer took too long. */
-public class LlmTimeoutException extends RuntimeException {
+public class ModelTimeoutException extends ModelException {
 
-    public LlmTimeoutException(Throwable cause) {
+    public ModelTimeoutException(Throwable cause) {
         super("The model took too long to answer", cause);
     }
 }

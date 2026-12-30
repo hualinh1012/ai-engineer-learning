@@ -35,7 +35,13 @@ class RequestExtractorTest {
 
             assertTrue(model.receivedBody.contains("\"type\":\"json_schema\""), model.receivedBody);
             assertTrue(model.receivedBody.contains("\"PRODUCT_PROBLEM\""), model.receivedBody);
+            // Without null the model has to invent an order number.
+            assertEquals(3, model.receivedBody.split("\\[\"string\",\"null\"\\]", -1).length, model.receivedBody);
+            assertTrue(model.receivedBody.contains("\"required\":[\"intent\",\"orderNumber\",\"product\",\"summary\"]"),
+                    model.receivedBody);
             assertTrue(model.receivedBody.contains("\"temperature\":0.0"), model.receivedBody);
+            assertTrue(model.receivedBody.contains("\"max_tokens\":800"), model.receivedBody);
+            assertTrue(model.receivedBody.contains("\"reasoning_effort\":\"none\""), model.receivedBody);
         }
     }
 
@@ -118,6 +124,6 @@ class RequestExtractorTest {
     }
 
     private static Extraction extract(FakeModel model, String message) {
-        return new RequestExtractor(model.client()).extract(message);
+        return new RequestExtractor(model.chatClient()).extract(message);
     }
 }

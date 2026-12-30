@@ -1,11 +1,11 @@
 package com.shopassist.extract;
 
+import com.shopassist.llm.ModelException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -35,7 +35,7 @@ public class ExtractController {
         } catch (ExtractionException e) {
             // The model works, but this message gave nothing usable. A person has to read it.
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "No usable details", e);
-        } catch (RestClientException | IllegalStateException e) {
+        } catch (ModelException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The model call failed", e);
         }
     }

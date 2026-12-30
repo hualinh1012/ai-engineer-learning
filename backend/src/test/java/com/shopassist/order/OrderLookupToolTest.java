@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.ai.support.ToolCallbacks;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,7 +46,8 @@ class OrderLookupToolTest {
     }
 
     private static JsonNode run(String arguments) {
-        var result = new OrderLookupTool(new OrderStore()).run(JSON.readTree(arguments));
-        return JSON.readTree(JSON.writeValueAsString(result));
+        // Through Spring AI, because it also turns the JSON arguments into Java ones.
+        var tool = ToolCallbacks.from(new OrderLookupTool(new OrderStore()))[0];
+        return JSON.readTree(tool.call(arguments));
     }
 }

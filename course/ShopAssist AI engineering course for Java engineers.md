@@ -57,7 +57,7 @@ Each session adds one piece of this system and leaves you with something that ru
 - [x] **Day 2: Streaming.** Show the answer in React as it is written, with cancel and timeouts.
 - [x] **Day 3: Structured output.** Turn a customer message into a typed Java record, and handle bad output.
 - [x] **Day 4: Tool calling by hand.** Write the loop that lets the model look up order #8841.
-- [ ] **Day 5: Spring AI.** Replace your own code with `ChatClient` and `@Tool`, and see what it hides.
+- [x] **Day 5: Spring AI.** Replace your own code with `ChatClient` and `@Tool`, and see what it hides.
 
 ### Week 2: Vector database and RAG
 
@@ -257,6 +257,75 @@ Answer in your own words and paste the answers in the chat for review.
 4. “Send history” is on and the customer asks a second question about order 8841. Does the model still have the lookup result?
 
 **Stretch task:** add a second tool, `find_orders_by_product`. Write the failing test first, then watch how the model chooses between the two.
+
+## Day 5: Spring AI
+
+You know what happens on the wire, so now a framework may do it. Today you also learn to ask what it decides for you.
+
+### Concept (15 min)
+
+- **`ChatClient`:** the fluent API for a model call. It replaces `LlmClient`: request, stream parsing and token counts.
+- **`@Tool`:** turns a Java method into a tool. The JSON schema comes from the method’s signature.
+- **Advisor:** a step around the model call, like a servlet filter. The tool loop from Day 4 is now the built-in `ToolCallingAdvisor`.
+- **`BeanOutputConverter`:** makes the JSON schema from a record, and the record from the answer.
+- **Defaults are decisions:** retries, limits and error texts have a value even if you never chose one.
+- **`Flux`:** a stream of events that arrive over time. Cancelling it should cancel the model call. Today you see why “should” is not enough.
+
+### What replaced what
+
+| Written by hand | Now |
+| --- | --- |
+| `LlmClient`, wire records | `ChatClient` and `application.yml` |
+| `ToolLoop`, `ToolCallAssembler` | `ToolCallingAdvisor`, registered for you |
+| `Tool`, `ToolDefinition` | `@Tool` and `@ToolParam` |
+| The schema in `RequestExtractor` | `BeanOutputConverter` |
+| `StreamWatchdog` | `Flux.timeout`, plus a check of the total time |
+
+### What it hides
+
+We found these in Spring AI 2.1.1 with our own tests, its source code and the real model.
+
+| Default | Why it matters | What we do |
+| --- | --- | --- |
+| A tool’s exception message goes to the model | It can end up in the customer’s chat | `ReportingTool` sends a neutral text |
+| 40 calls per tool and 150 in total for one answer | A confused model gets expensive | A limit of 8 |
+| At the limit, an internal message is returned as the answer | The customer would read it | `Assistant` turns it into an error |
+| 3 silent retries | The customer can wait four times as long | No retries |
+| Options of a request replace the default options of a `ChatClient` | Our “no thinking” setting got lost, and answers became much slower | The setting is in `application.yml`, which is merged |
+| Cancelling the `Flux` waits for a lock that the reading thread holds | After Stop the model kept generating, and a timeout came too late | `ModelCalls` cancels the HTTP call itself |
+| `@Nullable` makes a field optional, but does not allow `null` | The model gave an order number that nobody wrote | `@Schema(nullable = true)` |
+| `user(String)` is a template | `{` in a customer’s message has a special meaning | We pass `Message` objects |
+
+### Build (45 min)
+
+1. Read `git show 483732b:backend/src/main/java/com/shopassist/tool/ToolLoop.java` once more. Then look for that loop in the new code.
+2. Read `application.yml`. Say for each setting under `spring.ai` what happens without it.
+3. Read `OrderLookupTool.java` and compare it with the Day 4 version.
+4. Read `Assistant.java` and `ModelCalls.java`. For every line that is not a call to `ChatClient`, find the reason it exists.
+5. Read `RequestExtractor.java`. Its comment says why `validateSchema()` is not enough here.
+6. Start the app and repeat the order question from Day 4. The page must behave the same.
+
+### Break it on purpose (10 min)
+
+| Experiment | Do this | Look for |
+| --- | --- | --- |
+| 1. Leak a secret | In `ReportingTool`, set `result` to `e.getMessage()` in the `catch`, then run the backend tests | Two tests fail. In one of them a password would reach the model |
+| 2. Lose the limit | Set `max-total-tool-calls` to 150, the default, and run the tests | The runaway test counts 40 tool calls, because each tool also has its own limit |
+| 3. See the wire | Set `logging.level.org.springframework.ai: debug`, restart and ask about order 8841 | How much, and how little, the framework tells you |
+| 4. Break Stop | In `ModelCalls.hangUp`, remove `call.cancel()` and run the tests | “The model kept generating”, although the page would look fine |
+
+Undo all four before you go on.
+
+### Checkpoint (10 min)
+
+Answer in your own words and paste the answers in the chat for review.
+
+1. Which part of your Day 4 code are you glad to lose, and which part would you rather still see?
+2. The tests from Day 2 to Day 4 talk to a fake model over HTTP. Why did that make this change much safer than tests with a mocked `LlmClient`?
+3. The lost “no thinking” setting and the broken Stop passed every test at first. Only the real model showed them. How would you notice such problems in production?
+4. A colleague wants to use Spring AI without reading its defaults. Which two would you show them first?
+
+**Stretch task:** replace the retry in `RequestExtractor` with `entity(SupportRequest.class, spec -> spec.validateSchema())`. List which tests fail, and decide which version you would ship.
 
 ## Learning log
 

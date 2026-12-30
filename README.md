@@ -1,9 +1,9 @@
-# ShopAssist, Day 4
+# ShopAssist, Day 5
 
 A chat page that shows the answer of a language model while it is being written, and can stop it.
 The model can look up an order: try “What did I buy in order #8841?”. Orders 9002 and 9107 exist too.
 The Extract button turns a customer message into a typed Java record.
-Plain HTTP, server-sent events and a JSON schema. No AI framework yet.
+Built on Spring AI. The version written by hand is in the Git history: `git show 483732b`.
 
 ## You need
 
@@ -64,15 +64,16 @@ Set these before you start the backend. Never commit the key.
 
 ## Read the code in this order
 
-1. `backend/.../llm/LlmClient.java`: `complete` waits for the whole answer, `stream` reads it piece by piece
-2. `backend/.../llm/StreamWatchdog.java`: the two timeouts of a stream
-3. `backend/.../chat/ChatController.java`: the system prompt, input checks and the events for the browser
-4. `backend/.../tool/ToolLoop.java`: runs the tools that the model asks for, and calls it again
-5. `backend/.../order/OrderLookupTool.java`: the first tool
-6. `backend/.../extract/RequestExtractor.java`: the schema, the checks and the retry
-7. `backend/.../extract/ExtractController.java`: which failure gets which status
-8. `frontend/src/api.ts`: reads the events and calls the extraction
-9. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
+1. `backend/src/main/resources/application.yml`: the model, the limits and the timeouts
+2. `backend/.../chat/Assistant.java`: the system prompt, `ChatClient`, and what Spring AI leaves to us
+3. `backend/.../order/OrderLookupTool.java`: the first tool, with `@Tool`
+4. `backend/.../chat/ReportingTool.java`: what the page and the model hear about a tool
+5. `backend/.../llm/ModelCalls.java`: how Stop reaches the model
+6. `backend/.../chat/ChatController.java`: the input checks and the events for the browser
+7. `backend/.../extract/RequestExtractor.java`: the schema from a record, the checks and the retry
+8. `backend/.../extract/ExtractController.java`: which failure gets which status
+9. `frontend/src/api.ts`: reads the events and calls the extraction
+10. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
 
 ## Timeouts
 
@@ -80,5 +81,5 @@ Both are in `backend/src/main/resources/application.yml`.
 
 | Setting | Meaning |
 | --- | --- |
-| `llm.timeout` | The longest one model call may take, including loading the model. An answer that uses tools needs several calls |
-| `llm.idle-timeout` | The longest silence once the model has started to respond |
+| `llm.timeout` | The longest a whole answer may take, including loading the model and running tools |
+| `llm.idle-timeout` | The longest silence after the first sign of life |

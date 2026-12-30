@@ -53,7 +53,7 @@ class ExtractControllerTest {
     }
 
     private static MockHttpServletResponse post(FakeModel model, String body) throws Exception {
-        var controller = new ExtractController(new RequestExtractor(model.client()));
+        var controller = new ExtractController(new RequestExtractor(model.chatClient()));
         return MockMvcBuilders.standaloneSetup(controller).build()
                 .perform(MockMvcRequestBuilders.post("/api/extract")
                         .contentType(MediaType.APPLICATION_JSON)
