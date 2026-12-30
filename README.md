@@ -1,11 +1,12 @@
-# ShopAssist, Day 1
+# ShopAssist, Day 2
 
-A chat page that calls a language model with one plain HTTP request. No AI framework yet.
+A chat page that shows the answer of a language model while it is being written, and can stop it.
+Plain HTTP and server-sent events. No AI framework yet.
 
 ## You need
 
 - JDK 25, with `JAVA_HOME` pointing to it (the Gradle wrapper downloads Gradle for you)
-- Node.js 22.12 or newer
+- Node.js 22.18 or newer
 - [Ollama](https://ollama.com), or an API key for any OpenAI-compatible provider
 
 ## Run everything with one command
@@ -44,6 +45,7 @@ If you set `LLM_BASE_URL` (see below), Aspire skips Ollama.
    ```
    cd frontend
    npm install
+   npm test
    npm run dev
    ```
 
@@ -60,6 +62,17 @@ Set these before you start the backend. Never commit the key.
 
 ## Read the code in this order
 
-1. `backend/.../llm/LlmClient.java`: the HTTP call
-2. `backend/.../chat/ChatController.java`: the system prompt and input checks
-3. `frontend/src/App.tsx`: the line that decides what the model "remembers"
+1. `backend/.../llm/LlmClient.java`: `complete` waits for the whole answer, `stream` reads it piece by piece
+2. `backend/.../llm/StreamWatchdog.java`: the two timeouts of a stream
+3. `backend/.../chat/ChatController.java`: the system prompt, input checks and the events for the browser
+4. `frontend/src/api.ts`: reads those events
+5. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
+
+## Timeouts
+
+Both are in `backend/src/main/resources/application.yml`.
+
+| Setting | Meaning |
+| --- | --- |
+| `llm.timeout` | The longest a whole answer may take, including loading the model |
+| `llm.idle-timeout` | The longest silence once the model has started to respond |

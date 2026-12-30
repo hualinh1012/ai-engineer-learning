@@ -70,6 +70,6 @@ class LlmClientTest {
         var address = server.getAddress();
         var baseUrl = "http://" + address.getAddress().getHostAddress() + ":" + address.getPort() + "/v1";
         return new LlmClient(new LlmProperties(
-                baseUrl, "test", "fake-model", reasoningEffort, Duration.ofSeconds(5)));
+                baseUrl, "test", "fake-model", reasoningEffort, Duration.ofSeconds(5), Duration.ofSeconds(5)));
     }
 }

@@ -1,12 +1,18 @@
 package com.shopassist.chat;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import com.shopassist.llm.ChatMessage;
 import com.shopassist.llm.LlmClient;
 import com.shopassist.llm.LlmReply;
+import com.shopassist.llm.LlmTimeoutException;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -14,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 @RestController
 @RequestMapping("/api/chat")
@@ -29,6 +36,8 @@ public class ChatController {
     private static final int MAX_MESSAGES = 40;
     private static final int MAX_CHARS = 4_000;
 
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
     private final LlmClient llm;
 
     public ChatController(LlmClient llm) {
@@ -41,18 +50,72 @@ public class ChatController {
     @PostMapping
     public LlmReply chat(@RequestBody ChatRequest request) {
         validate(request);
-
-        // The server owns the system prompt. The browser never sends one.
-        var messages = new ArrayList<ChatMessage>();
-        messages.add(new ChatMessage("system", SYSTEM_PROMPT));
-        messages.addAll(request.messages());
-
-        double temperature = request.temperature() == null ? 0.2 : request.temperature();
         try {
-            return llm.complete(messages, temperature);
+            return llm.complete(withSystemPrompt(request), temperature(request));
         } catch (RestClientException | IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The model call failed", e);
         }
+    }
+
+    /**
+     * Sends the answer as server-sent events: many "delta" events, then one "done" or "error".
+     * It blocks its thread for the whole answer, which is cheap because the app uses virtual threads.
+     */
+    @PostMapping("/stream")
+    public void stream(@RequestBody ChatRequest request, HttpServletResponse response) {
+        validate(request);
+        try {
+            var reply = llm.stream(withSystemPrompt(request), temperature(request),
+                    text -> sendEvent(response, "delta", Map.of("text", text)));
+            sendEvent(response, "done", reply);
+        } catch (UncheckedIOException e) {
+            // The browser is gone: the customer pressed Stop or closed the page. The exception
+            // has already ended the model call, and there is nobody left to answer.
+        } catch (LlmTimeoutException e) {
+            fail(response, HttpStatus.GATEWAY_TIMEOUT, "The model took too long to answer", e);
+        } catch (RestClientException | IllegalStateException e) {
+            fail(response, HttpStatus.BAD_GATEWAY, "The model call failed", e);
+        }
+    }
+
+    /** After the first event the status 200 is already sent, so an error has to be an event too. */
+    private static void fail(HttpServletResponse response, HttpStatus status, String message, Exception cause) {
+        if (!response.isCommitted()) {
+            throw new ResponseStatusException(status, message, cause);
+        }
+        try {
+            sendEvent(response, "error", Map.of("message", message));
+        } catch (UncheckedIOException e) {
+            // The browser is gone too.
+        }
+    }
+
+    private static void sendEvent(HttpServletResponse response, String name, Object data) {
+        try {
+            if (!response.isCommitted()) {
+                response.setContentType("text/event-stream;charset=UTF-8");
+                response.setHeader("Cache-Control", "no-cache");
+            }
+            // JSON escapes line breaks, so the data always fits on one line.
+            var event = "event: " + name + "\ndata: " + JSON.writeValueAsString(data) + "\n\n";
+            response.getOutputStream().write(event.getBytes(StandardCharsets.UTF_8));
+            // Without the flush, the text waits in a buffer and nothing appears to stream.
+            response.flushBuffer();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** The server owns the system prompt. The browser never sends one. */
+    private static List<ChatMessage> withSystemPrompt(ChatRequest request) {
+        var messages = new ArrayList<ChatMessage>();
+        messages.add(new ChatMessage("system", SYSTEM_PROMPT));
+        messages.addAll(request.messages());
+        return messages;
+    }
+
+    private static double temperature(ChatRequest request) {
+        return request.temperature() == null ? 0.2 : request.temperature();
     }
 
     private static void validate(ChatRequest request) {

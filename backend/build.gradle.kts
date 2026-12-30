@@ -18,7 +18,7 @@ repositories {
     mavenCentral()
 }
 
-// Day 1 has no AI library on purpose. Spring AI arrives on Day 5.
+// There is no AI library yet, on purpose. Spring AI arrives on Day 5.
 dependencies {
     // Supplies the versions for the Spring Boot dependencies below.
     implementation(platform(SpringBootPlugin.BOM_COORDINATES))

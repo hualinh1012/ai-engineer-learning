@@ -10,5 +10,6 @@ public record LlmProperties(
         String apiKey,
         String model,
         String reasoningEffort,
-        Duration timeout) {
+        Duration timeout,
+        Duration idleTimeout) {
 }

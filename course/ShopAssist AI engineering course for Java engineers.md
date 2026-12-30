@@ -54,7 +54,7 @@ Each session adds one piece of this system and leaves you with something that ru
 ### Week 1: LLMs, by hand first
 
 - [x] **Day 1: Your first model call.** Plain HTTP, tokens, temperature, statelessness.
-- [ ] **Day 2: Streaming.** Show the answer in React as it is written, with cancel and timeouts.
+- [x] **Day 2: Streaming.** Show the answer in React as it is written, with cancel and timeouts.
 - [ ] **Day 3: Structured output.** Turn a customer message into a typed Java record, and handle bad output.
 - [ ] **Day 4: Tool calling by hand.** Write the loop that lets the model look up order #8841.
 - [ ] **Day 5: Spring AI.** Replace your own code with `ChatClient` and `@Tool`, and see what it hides.
@@ -125,6 +125,50 @@ Answer in your own words and paste the answers in the chat for review.
 4. The store has 2,000 pages of policies and manuals. Why not put all of them in the system prompt?
 
 **Stretch task:** `finishReason` tells you why the model stopped. Lower `MAX_OUTPUT_TOKENS` to 20, see what changes, and decide what the page should show the customer.
+
+## Day 2: Streaming
+
+Today the answer appears while the model writes it. The total time stays the same, but the wait for the first word gets much shorter.
+
+### Concept (15 min)
+
+- **Streaming:** the model writes one token at a time anyway. With `"stream": true` it sends each piece at once instead of collecting them.
+- **Server-sent events (SSE):** a plain HTTP response that stays open. Each event is a few lines of text that end with a blank line.
+- **Time to first token:** how long the customer looks at nothing. For a chat this matters more than the total time.
+- **Cancel:** there is no “stop” message. You close the connection, and the model server notices. Each hop has to pass that on.
+- **Two timeouts:** the total timeout limits the whole answer, and the idle timeout limits the silence between two pieces.
+- **Late errors:** the status 200 leaves with the first piece. A later failure must be an event inside the stream.
+
+### Build (45 min)
+
+1. Read `stream` and `readStream` in `LlmClient.java`. It is the Day 1 request plus a loop over lines.
+2. Read `StreamWatchdog.java`. A blocked read cannot check a clock, so another thread closes the stream.
+3. Read `stream` and `fail` in `ChatController.java`. Find the two ways an error can reach the browser.
+4. Read `streamChat` in `api.ts`. Note why it keeps a `buffer` between network chunks.
+5. Read `submit` in `App.tsx`. Follow what happens to a half-finished answer after Stop.
+6. Start the app, send a message and compare “first text after” with “all after”.
+
+### Break it on purpose (10 min)
+
+| Experiment | Do this | Look for |
+| --- | --- | --- |
+| 1. See the wire | Open the browser’s network tab, send a message and select the `stream` request | Many `delta` events, then one `done` |
+| 2. Stop for real | Ask for a long story and press Stop. Then look at the end of Ollama’s `server.log` | The request ends early, so the model stopped too |
+| 3. Impatient server | Set `idle-timeout` to `10ms`, restart and send a message | An error, although the model is healthy |
+| 4. Fake streaming | Remove `response.flushBuffer()` from `sendEvent`, restart and send a message | The answer appears all at once, because a buffer held it back |
+
+Undo experiments 3 and 4 before you go on.
+
+### Checkpoint (10 min)
+
+Answer in your own words and paste the answers in the chat for review.
+
+1. Streaming does not make the model faster. Why does it still feel faster, and which number shows that?
+2. The customer closes the tab halfway. What happens at each hop, and what would it cost if one hop ignored it?
+3. Why is one total timeout not enough for a stream?
+4. The model fails after 20 words. Why can the backend not answer with status 502, and what does it do instead?
+
+**Stretch task:** press Stop before the first word appears. The backend notices only when it writes the first piece. Find out why, and decide how you would notice earlier.
 
 ## Learning log
 

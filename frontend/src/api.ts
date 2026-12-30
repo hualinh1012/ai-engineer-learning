@@ -8,18 +8,63 @@ export type ChatReply = {
   latencyMs: number
 }
 
-export async function sendChat(messages: ChatMessage[], temperature: number): Promise<ChatReply> {
-  const response = await fetch('/api/chat', {
+/**
+ * Calls onText with each piece of the answer, then returns the whole reply.
+ * Aborting the signal closes the connection, and the backend then stops the model.
+ */
+export async function streamChat(
+  messages: ChatMessage[],
+  temperature: number,
+  signal: AbortSignal,
+  onText: (text: string) => void,
+): Promise<ChatReply> {
+  const response = await fetch('/api/chat/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages, temperature }),
+    signal,
   })
-  if (!response.ok) {
-    throw new Error(
-      response.status === 502
-        ? 'The backend could not reach the model. Is Ollama running, and is the model pulled?'
-        : `The request failed with status ${response.status}. Is the backend running on port 8080?`,
-    )
+  if (!response.ok || !response.body) {
+    throw new Error(describe(response.status))
   }
-  return response.json()
+
+  // The browser's EventSource can only send GET requests, so we read the events ourselves.
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  while (true) {
+    const { value, done } = await reader.read()
+    if (done) break
+    // A network chunk can end anywhere, even inside a character. Keep the rest for the next one.
+    buffer += decoder.decode(value, { stream: true })
+    const events = buffer.split('\n\n')
+    buffer = events.pop() ?? ''
+    for (const event of events) {
+      const { name, data } = parseEvent(event)
+      if (name === 'delta') onText(data.text)
+      if (name === 'done') return data
+      if (name === 'error') throw new Error(data.message)
+    }
+  }
+  throw new Error('The answer broke off before it was finished.')
+}
+
+function parseEvent(event: string) {
+  let name = ''
+  let data = ''
+  for (const line of event.split('\n')) {
+    if (line.startsWith('event: ')) name = line.slice('event: '.length)
+    if (line.startsWith('data: ')) data = line.slice('data: '.length)
+  }
+  return { name, data: JSON.parse(data) }
+}
+
+function describe(status: number): string {
+  if (status === 502) {
+    return 'The backend could not reach the model. Is Ollama running, and is the model pulled?'
+  }
+  if (status === 504) {
+    return 'The model took too long to answer. Try again.'
+  }
+  return `The request failed with status ${status}. Is the backend running on port 8080?`
 }
