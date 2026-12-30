@@ -1,7 +1,8 @@
-# ShopAssist, Day 2
+# ShopAssist, Day 3
 
 A chat page that shows the answer of a language model while it is being written, and can stop it.
-Plain HTTP and server-sent events. No AI framework yet.
+The Extract button turns a customer message into a typed Java record.
+Plain HTTP, server-sent events and a JSON schema. No AI framework yet.
 
 ## You need
 
@@ -65,8 +66,10 @@ Set these before you start the backend. Never commit the key.
 1. `backend/.../llm/LlmClient.java`: `complete` waits for the whole answer, `stream` reads it piece by piece
 2. `backend/.../llm/StreamWatchdog.java`: the two timeouts of a stream
 3. `backend/.../chat/ChatController.java`: the system prompt, input checks and the events for the browser
-4. `frontend/src/api.ts`: reads those events
-5. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
+4. `backend/.../extract/RequestExtractor.java`: the schema, the checks and the retry
+5. `backend/.../extract/ExtractController.java`: which failure gets which status
+6. `frontend/src/api.ts`: reads the events and calls the extraction
+7. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
 
 ## Timeouts
 

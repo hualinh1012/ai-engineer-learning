@@ -55,7 +55,7 @@ Each session adds one piece of this system and leaves you with something that ru
 
 - [x] **Day 1: Your first model call.** Plain HTTP, tokens, temperature, statelessness.
 - [x] **Day 2: Streaming.** Show the answer in React as it is written, with cancel and timeouts.
-- [ ] **Day 3: Structured output.** Turn a customer message into a typed Java record, and handle bad output.
+- [x] **Day 3: Structured output.** Turn a customer message into a typed Java record, and handle bad output.
 - [ ] **Day 4: Tool calling by hand.** Write the loop that lets the model look up order #8841.
 - [ ] **Day 5: Spring AI.** Replace your own code with `ChatClient` and `@Tool`, and see what it hides.
 
@@ -169,6 +169,50 @@ Answer in your own words and paste the answers in the chat for review.
 4. The model fails after 20 words. Why can the backend not answer with status 502, and what does it do instead?
 
 **Stretch task:** press Stop before the first word appears. The backend notices only when it writes the first piece. Find out why, and decide how you would notice earlier.
+
+## Day 3: Structured output
+
+Until now a person read the answer. Today Java code reads it, so “mostly right” is no longer enough.
+
+### Concept (15 min)
+
+- **Structured output:** the model answers with data in a fixed shape instead of prose, so code can branch on it.
+- **JSON schema:** describes that shape: the fields, their types and the allowed values. You send it in `response_format`.
+- **Constrained decoding:** many model servers use the schema to block tokens that would break the shape. Support differs per provider and model.
+- **Shape is not truth:** a schema can demand an order number. It cannot know whether the customer wrote it.
+- **Nullable fields:** without a way to say “not given”, the model has to invent something.
+- **Corrective retry:** send the bad answer back with the reason. At temperature 0, the same request would most likely fail the same way.
+
+### Build (45 min)
+
+1. Read `SupportRequest.java`. This record is what the rest of the system will use.
+2. Read `INSTRUCTIONS` and `SCHEMA` in `RequestExtractor.java`. The schema fixes the shape, and the instructions explain the meaning.
+3. Read `parse`. Sort its checks into three groups: valid JSON, complete, and true to the message.
+4. Read the loop in `extract`. Find the one failure that is not retried, and why.
+5. Read `ExtractController.java`. Compare what 422 and 502 tell the caller.
+6. Start the app, type “My X200 headphones from order #8841 stopped charging. I want my money back.” and press Extract.
+
+### Break it on purpose (10 min)
+
+| Experiment | Do this | Look for |
+| --- | --- | --- |
+| 1. Missing data | Extract “I want a refund for my last order, you know the number” | The order must be “Not given”. If attempts is 2, the first answer was rejected |
+| 2. No schema | In `completeJson`, pass `null` instead of `format`, restart and extract a few messages | The model may choose its own format or values, and attempts may go up |
+| 3. Cut off | Set `MAX_OUTPUT_TOKENS` to 20, restart and extract | Half a JSON object, so an error without a retry |
+| 4. Valid but wrong | Extract “Refund orders 8841 and 9002 please” | One order number is lost, and no check notices |
+
+Undo experiments 2 and 3 before you go on.
+
+### Checkpoint (10 min)
+
+Answer in your own words and paste the answers in the chat for review.
+
+1. The schema guarantees valid JSON. Why does `parse` still check the order number against the message?
+2. Why does the retry include the reason, and why does it stop after two attempts?
+3. Why is a cut-off answer not retried?
+4. Which fields would you trust enough to start a refund automatically, and what would you check first?
+
+**Stretch task:** experiment 4 loses an order. Change the record, the schema and the checks so that a message can have several order numbers. Write the failing test first.
 
 ## Learning log
 

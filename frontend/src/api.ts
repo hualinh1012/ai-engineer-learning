@@ -68,3 +68,31 @@ function describe(status: number): string {
   }
   return `The request failed with status ${status}. Is the backend running on port 8080?`
 }
+
+export type Extraction = {
+  request: {
+    intent: 'REFUND' | 'ORDER_STATUS' | 'PRODUCT_PROBLEM' | 'POLICY_QUESTION' | 'OTHER'
+    orderNumber: string | null
+    product: string | null
+    summary: string
+  }
+  attempts: number
+  promptTokens: number
+  completionTokens: number
+}
+
+export async function extractRequest(message: string): Promise<Extraction> {
+  const response = await fetch('/api/extract', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message }),
+  })
+  if (!response.ok) {
+    throw new Error(
+      response.status === 422
+        ? 'The model could not read the details of this message. A person should look at it.'
+        : describe(response.status),
+    )
+  }
+  return response.json()
+}

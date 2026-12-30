@@ -1,5 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { streamChat, type ChatMessage, type ChatReply } from './api'
+import { extractRequest, streamChat, type ChatMessage, type ChatReply, type Extraction } from './api'
+import { ExtractionCard } from './ExtractionCard'
 
 type Stats = Omit<ChatReply, 'content'> & { firstTextMs: number }
 type Turn = ChatMessage & { stats?: Stats; note?: string }
@@ -11,12 +12,14 @@ export function App() {
   const [temperature, setTemperature] = useState(0.2)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [extraction, setExtraction] = useState<Extraction>()
+  const [extracting, setExtracting] = useState(false)
   const abort = useRef<AbortController>(null)
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     const content = draft.trim()
-    if (!content || busy) return
+    if (!content || busy || extracting) return
 
     const question: Turn = { role: 'user', content }
     // The model remembers nothing. "Memory" is only what this line sends again.
@@ -65,6 +68,20 @@ export function App() {
     }
   }
 
+  /** Shows what the backend understands from the draft. It does not send the draft to the chat. */
+  async function extract() {
+    setExtracting(true)
+    setError('')
+    setExtraction(undefined)
+    try {
+      setExtraction(await extractRequest(draft.trim()))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The request failed.')
+    } finally {
+      setExtracting(false)
+    }
+  }
+
   return (
     <main>
       <header>
@@ -92,7 +109,14 @@ export function App() {
             onChange={(e) => setTemperature(Number(e.target.value))}
           />
         </label>
-        <button type="button" disabled={busy} onClick={() => setTurns([])}>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setTurns([])
+            setExtraction(undefined)
+          }}
+        >
           Clear chat
         </button>
       </section>
@@ -113,6 +137,7 @@ export function App() {
         ))}
       </ol>
 
+      {extraction && <ExtractionCard extraction={extraction} />}
       {error && <p role="alert">{error}</p>}
 
       <form onSubmit={submit}>
@@ -123,12 +148,20 @@ export function App() {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy || extracting || !draft.trim()}
+          onClick={extract}
+        >
+          {extracting ? 'Reading…' : 'Extract'}
+        </button>
         {busy ? (
           <button key="stop" type="button" onClick={() => abort.current?.abort()}>
             Stop
           </button>
         ) : (
-          <button key="send" disabled={!draft.trim()}>
+          <button key="send" disabled={extracting || !draft.trim()}>
             Send
           </button>
         )}

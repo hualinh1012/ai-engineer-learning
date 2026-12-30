@@ -7,6 +7,7 @@ import java.io.InputStreamReader;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -21,7 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The whole "AI integration": one HTTP POST. {@link #complete} waits for the full answer (Day 1),
- * {@link #stream} hands over each piece as the model writes it (Day 2).
+ * {@link #stream} hands over each piece as the model writes it (Day 2),
+ * {@link #completeJson} asks for an answer that follows a JSON schema (Day 3).
  * The call is stateless. The model knows only what is in {@code messages}.
  */
 @Component
@@ -46,11 +48,24 @@ public class LlmClient {
     }
 
     public LlmReply complete(List<ChatMessage> messages, double temperature) {
+        return complete(request(messages, temperature, false, null));
+    }
+
+    /**
+     * Asks for JSON that follows the schema. Not every provider and model enforces it,
+     * and a cut-off answer is never valid, so the caller still has to check the content.
+     */
+    public LlmReply completeJson(List<ChatMessage> messages, String schemaName, Map<String, Object> schema) {
+        var format = new ResponseFormat("json_schema", new JsonSchema(schemaName, true, schema));
+        return complete(request(messages, 0, false, format));
+    }
+
+    private LlmReply complete(CompletionRequest request) {
         long start = System.nanoTime();
         var response = http.post()
                 .uri("/chat/completions")
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(request(messages, temperature, false))
+                .body(request)
                 .retrieve()
                 .body(CompletionResponse.class);
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
@@ -78,7 +93,7 @@ public class LlmClient {
             return http.post()
                     .uri("/chat/completions")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(request(messages, temperature, true))
+                    .body(request(messages, temperature, true, null))
                     // "false": we close the body. Spring would first read the rest of the answer.
                     .exchange((sent, response) -> {
                         try (var body = response.getBody()) {
@@ -156,7 +171,8 @@ public class LlmClient {
                 content.toString(), finishReason, usage.promptTokens(), usage.completionTokens(), latencyMs);
     }
 
-    private CompletionRequest request(List<ChatMessage> messages, double temperature, boolean stream) {
+    private CompletionRequest request(
+            List<ChatMessage> messages, double temperature, boolean stream, ResponseFormat format) {
         var effort = props.reasoningEffort();
         return new CompletionRequest(
                 props.model(),
@@ -165,7 +181,8 @@ public class LlmClient {
                 MAX_OUTPUT_TOKENS,
                 effort == null || effort.isBlank() ? null : effort,
                 stream ? true : null,
-                stream ? new StreamOptions(true) : null);
+                stream ? new StreamOptions(true) : null,
+                format);
     }
 
     // The wire format of an OpenAI-compatible /chat/completions endpoint.
@@ -178,7 +195,14 @@ public class LlmClient {
             @JsonProperty("max_tokens") int maxTokens,
             @JsonProperty("reasoning_effort") String reasoningEffort,
             Boolean stream,
-            @JsonProperty("stream_options") StreamOptions streamOptions) {
+            @JsonProperty("stream_options") StreamOptions streamOptions,
+            @JsonProperty("response_format") ResponseFormat responseFormat) {
+    }
+
+    record ResponseFormat(String type, @JsonProperty("json_schema") JsonSchema jsonSchema) {
+    }
+
+    record JsonSchema(String name, boolean strict, Map<String, Object> schema) {
     }
 
     /** Without this, a streamed answer does not say how many tokens it used. */
