@@ -1,5 +1,8 @@
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 
+/** One tool that the backend ran. The arguments and the result are JSON text. */
+export type ToolUse = { name: string; arguments: string; result: string }
+
 export type ChatReply = {
   content: string
   finishReason: string
@@ -17,6 +20,7 @@ export async function streamChat(
   temperature: number,
   signal: AbortSignal,
   onText: (text: string) => void,
+  onTool: (tool: ToolUse) => void = () => {},
 ): Promise<ChatReply> {
   const response = await fetch('/api/chat/stream', {
     method: 'POST',
@@ -42,6 +46,7 @@ export async function streamChat(
     for (const event of events) {
       const { name, data } = parseEvent(event)
       if (name === 'delta') onText(data.text)
+      if (name === 'tool') onTool(data)
       if (name === 'done') return data
       if (name === 'error') throw new Error(data.message)
     }

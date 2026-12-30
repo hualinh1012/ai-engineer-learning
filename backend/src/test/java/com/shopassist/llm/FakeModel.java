@@ -6,6 +6,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -35,10 +36,45 @@ public class FakeModel implements AutoCloseable {
             out.flush();
         }
 
+        /** The id and the name are null in every piece of a call after the first. */
+        public void toolCall(int index, String id, String name, String arguments) throws IOException {
+            var function = new HashMap<String, Object>();
+            function.put("arguments", arguments);
+            var call = new HashMap<String, Object>();
+            call.put("index", index);
+            call.put("function", function);
+            if (id != null) {
+                call.put("id", id);
+                call.put("type", "function");
+                function.put("name", name);
+            }
+            send(JsonMapper.builder().build().writeValueAsString(
+                    Map.of("choices", List.of(Map.of("index", 0, "delta", Map.of("tool_calls", List.of(call)))))));
+        }
+
         public void text(String text) throws IOException {
             send("""
                     {"choices":[{"index":0,"delta":{"content":"%s"},"finish_reason":null}]}""".formatted(text));
         }
+    }
+
+    /** A complete streamed answer. */
+    public static Script says(String text) {
+        return stream -> {
+            stream.text(text);
+            stream.send(FINISH);
+            stream.send(USAGE);
+        };
+    }
+
+    /** A complete streamed request to run one tool. */
+    public static Script calls(String tool, String arguments) {
+        return stream -> {
+            stream.toolCall(0, "call_1", tool, arguments);
+            stream.send("""
+                    {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}""");
+            stream.send(USAGE);
+        };
     }
 
     private final HttpServer server;
@@ -65,6 +101,13 @@ public class FakeModel implements AutoCloseable {
                     "usage", Map.of("prompt_tokens", 10, "completion_tokens", 4));
             stream.out().write(JsonMapper.builder().build().writeValueAsBytes(reply));
         });
+    }
+
+    /** Streams one script per call, in this order. Extra calls get the last one again. */
+    public static FakeModel streaming(Script... scripts) throws IOException {
+        var calls = new AtomicInteger();
+        return new FakeModel(200, stream ->
+                scripts[Math.min(calls.getAndIncrement(), scripts.length - 1)].play(stream));
     }
 
     private FakeModel(int status, String contentType, Script script) throws IOException {

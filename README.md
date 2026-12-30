@@ -1,6 +1,7 @@
-# ShopAssist, Day 3
+# ShopAssist, Day 4
 
 A chat page that shows the answer of a language model while it is being written, and can stop it.
+The model can look up an order: try “What did I buy in order #8841?”. Orders 9002 and 9107 exist too.
 The Extract button turns a customer message into a typed Java record.
 Plain HTTP, server-sent events and a JSON schema. No AI framework yet.
 
@@ -66,10 +67,12 @@ Set these before you start the backend. Never commit the key.
 1. `backend/.../llm/LlmClient.java`: `complete` waits for the whole answer, `stream` reads it piece by piece
 2. `backend/.../llm/StreamWatchdog.java`: the two timeouts of a stream
 3. `backend/.../chat/ChatController.java`: the system prompt, input checks and the events for the browser
-4. `backend/.../extract/RequestExtractor.java`: the schema, the checks and the retry
-5. `backend/.../extract/ExtractController.java`: which failure gets which status
-6. `frontend/src/api.ts`: reads the events and calls the extraction
-7. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
+4. `backend/.../tool/ToolLoop.java`: runs the tools that the model asks for, and calls it again
+5. `backend/.../order/OrderLookupTool.java`: the first tool
+6. `backend/.../extract/RequestExtractor.java`: the schema, the checks and the retry
+7. `backend/.../extract/ExtractController.java`: which failure gets which status
+8. `frontend/src/api.ts`: reads the events and calls the extraction
+9. `frontend/src/App.tsx`: shows the growing answer, and decides what the model "remembers"
 
 ## Timeouts
 
@@ -77,5 +80,5 @@ Both are in `backend/src/main/resources/application.yml`.
 
 | Setting | Meaning |
 | --- | --- |
-| `llm.timeout` | The longest a whole answer may take, including loading the model |
+| `llm.timeout` | The longest one model call may take, including loading the model. An answer that uses tools needs several calls |
 | `llm.idle-timeout` | The longest silence once the model has started to respond |

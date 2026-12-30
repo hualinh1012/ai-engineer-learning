@@ -56,7 +56,7 @@ Each session adds one piece of this system and leaves you with something that ru
 - [x] **Day 1: Your first model call.** Plain HTTP, tokens, temperature, statelessness.
 - [x] **Day 2: Streaming.** Show the answer in React as it is written, with cancel and timeouts.
 - [x] **Day 3: Structured output.** Turn a customer message into a typed Java record, and handle bad output.
-- [ ] **Day 4: Tool calling by hand.** Write the loop that lets the model look up order #8841.
+- [x] **Day 4: Tool calling by hand.** Write the loop that lets the model look up order #8841.
 - [ ] **Day 5: Spring AI.** Replace your own code with `ChatClient` and `@Tool`, and see what it hides.
 
 ### Week 2: Vector database and RAG
@@ -213,6 +213,50 @@ Answer in your own words and paste the answers in the chat for review.
 4. Which fields would you trust enough to start a refund automatically, and what would you check first?
 
 **Stretch task:** experiment 4 loses an order. Change the record, the schema and the checks so that a message can have several order numbers. Write the failing test first.
+
+## Day 4: Tool calling by hand
+
+Until now the model could only talk. Today it can ask your code for facts, and your code stays in charge.
+
+### Concept (15 min)
+
+- **Tool:** a function you describe to the model with a name, a description and a JSON schema for its arguments.
+- **The model never runs anything.** It answers with a request such as `look_up_order {"orderNumber":"8841"}`. Your code decides what happens.
+- **The loop:** call the model, run the tools it asks for, add the results to the messages, and call it again until it answers with text. That is the core of an “agent”.
+- **Still stateless:** the second call must contain the model’s own request and the matching result, linked by `tool_call_id`.
+- **Arguments are untrusted input:** the model writes them, and the customer influences the model. Check them like any request from outside.
+- **Errors are answers too:** “there is no order 12345” goes back to the model as a result, so it can explain or correct itself.
+
+### Build (45 min)
+
+1. Read `Tool.java` and `OrderLookupTool.java`. Note which parts the model sees, and why `daysSinceDelivery` is calculated in Java.
+2. Read `run` in `ToolLoop.java`. Find the two messages it adds after each tool call.
+3. Read `execute` in the same file. List the three things that can go wrong and what the model hears about each.
+4. Read `ToolCallAssembler.java`. In a stream, even the arguments can arrive in pieces.
+5. Read `withSystemPrompt` in `ChatController.java`. It copies two fields on purpose.
+6. Start the app, ask “What did I buy in order #8841, and how long ago did it arrive?” and open the “Used look_up_order” line.
+
+### Break it on purpose (10 min)
+
+| Experiment | Do this | Look for |
+| --- | --- | --- |
+| 1. Unknown order | Ask “Where is order 12345?” | The tool returns an error, and the model turns it into a polite answer |
+| 2. Price of a tool | Compare the input tokens of “Where is my order?” and “Where is order 8841?” | The second question needs two model calls, and each one sends the tool description |
+| 3. Facts are not rules | Ask “My X200 headphones from order 8841 stopped charging. Can I get my money back?” a few times | Correct order facts, but any refund rule is made up |
+| 4. Bad description | Change the tool’s description to “Does things”, restart and ask about order 8841 | The model may use the tool less reliably, although the code is the same |
+
+Undo experiment 4 before you go on. Experiment 3 is the reason for week 2: the model needs the store’s policies too.
+
+### Checkpoint (10 min)
+
+Answer in your own words and paste the answers in the chat for review.
+
+1. Who runs the tool, and why does that matter for a tool that pays out refunds?
+2. Why does the loop have a maximum, and what happens on the last call?
+3. Anyone who knows an order number can look it up here. Why must the fix be in Java and not in the system prompt?
+4. “Send history” is on and the customer asks a second question about order 8841. Does the model still have the lookup result?
+
+**Stretch task:** add a second tool, `find_orders_by_product`. Write the failing test first, then watch how the model chooses between the two.
 
 ## Learning log
 

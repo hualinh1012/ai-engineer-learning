@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.Set;
 
 import com.shopassist.llm.ChatMessage;
-import com.shopassist.llm.LlmClient;
 import com.shopassist.llm.LlmReply;
 import com.shopassist.llm.LlmTimeoutException;
+import com.shopassist.tool.ToolLoop;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -30,6 +30,8 @@ public class ChatController {
     static final String SYSTEM_PROMPT = """
             You are ShopAssist, the support assistant of Volt & Wire, an online electronics store.
             Answer in at most three short sentences.
+            Look up an order before you say anything about it, and use only what the lookup returns.
+            If you need an order number and the customer gave none, ask for it.
             """;
 
     private static final Set<String> CLIENT_ROLES = Set.of("user", "assistant");
@@ -38,10 +40,10 @@ public class ChatController {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final LlmClient llm;
+    private final ToolLoop assistant;
 
-    public ChatController(LlmClient llm) {
-        this.llm = llm;
+    public ChatController(ToolLoop assistant) {
+        this.assistant = assistant;
     }
 
     public record ChatRequest(List<ChatMessage> messages, Double temperature) {
@@ -51,22 +53,26 @@ public class ChatController {
     public LlmReply chat(@RequestBody ChatRequest request) {
         validate(request);
         try {
-            return llm.complete(withSystemPrompt(request), temperature(request));
+            return assistant.run(withSystemPrompt(request), temperature(request), text -> { }, tool -> { });
+        } catch (LlmTimeoutException e) {
+            throw new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "The model took too long to answer", e);
         } catch (RestClientException | IllegalStateException e) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "The model call failed", e);
         }
     }
 
     /**
-     * Sends the answer as server-sent events: many "delta" events, then one "done" or "error".
+     * Sends the answer as server-sent events: many "delta" events, a "tool" event for each tool
+     * that ran, then one "done" or "error".
      * It blocks its thread for the whole answer, which is cheap because the app uses virtual threads.
      */
     @PostMapping("/stream")
     public void stream(@RequestBody ChatRequest request, HttpServletResponse response) {
         validate(request);
         try {
-            var reply = llm.stream(withSystemPrompt(request), temperature(request),
-                    text -> sendEvent(response, "delta", Map.of("text", text)));
+            var reply = assistant.run(withSystemPrompt(request), temperature(request),
+                    text -> sendEvent(response, "delta", Map.of("text", text)),
+                    tool -> sendEvent(response, "tool", tool));
             sendEvent(response, "done", reply);
         } catch (UncheckedIOException e) {
             // The browser is gone: the customer pressed Stop or closed the page. The exception
@@ -110,7 +116,10 @@ public class ChatController {
     private static List<ChatMessage> withSystemPrompt(ChatRequest request) {
         var messages = new ArrayList<ChatMessage>();
         messages.add(new ChatMessage("system", SYSTEM_PROMPT));
-        messages.addAll(request.messages());
+        for (var message : request.messages()) {
+            // Copy only these two fields. A browser must not be able to forge a tool call.
+            messages.add(new ChatMessage(message.role(), message.content()));
+        }
         return messages;
     }
 

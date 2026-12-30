@@ -1,9 +1,16 @@
 import { useRef, useState, type FormEvent } from 'react'
-import { extractRequest, streamChat, type ChatMessage, type ChatReply, type Extraction } from './api'
+import {
+  extractRequest,
+  streamChat,
+  type ChatMessage,
+  type ChatReply,
+  type Extraction,
+  type ToolUse,
+} from './api'
 import { ExtractionCard } from './ExtractionCard'
 
 type Stats = Omit<ChatReply, 'content'> & { firstTextMs: number }
-type Turn = ChatMessage & { stats?: Stats; note?: string }
+type Turn = ChatMessage & { stats?: Stats; note?: string; tools?: ToolUse[] }
 
 export function App() {
   const [turns, setTurns] = useState<Turn[]>([])
@@ -32,8 +39,9 @@ export function App() {
     const start = performance.now()
     let firstTextMs = 0
     let answer = ''
+    let tools: ToolUse[] = []
     const showAnswer = (extra: Partial<Turn> = {}) =>
-      setTurns([...turns, question, { role: 'assistant', content: answer, ...extra }])
+      setTurns([...turns, question, { role: 'assistant', content: answer, tools, ...extra }])
 
     setBusy(true)
     setError('')
@@ -47,6 +55,10 @@ export function App() {
         (text) => {
           if (!answer) firstTextMs = performance.now() - start
           answer += text
+          showAnswer()
+        },
+        (tool) => {
+          tools = [...tools, tool]
           showAnswer()
         },
       )
@@ -124,6 +136,14 @@ export function App() {
       <ol className="chat" aria-live="polite" aria-busy={busy}>
         {turns.map((turn, i) => (
           <li key={i} className={turn.role}>
+            {turn.tools?.map((tool, n) => (
+              <details key={n}>
+                <summary>
+                  Used {tool.name} {tool.arguments}
+                </summary>
+                <code>{tool.result}</code>
+              </details>
+            ))}
             <p>{turn.content || '…'}</p>
             {turn.stats && (
               <small>

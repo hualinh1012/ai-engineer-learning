@@ -14,7 +14,7 @@ llm:
   # "none" turns off the model's thinking step, for speed. Set it to empty to
   # leave the field out, which some cloud providers and models need.
   reasoning-effort: ${LLM_REASONING_EFFORT:none}
-  # The longest a whole answer may take, including loading the model.
+  # The longest one model call may take, including loading the model.
   timeout: 120s
   # The longest silence once the model has started to respond.
   idle-timeout: 30s

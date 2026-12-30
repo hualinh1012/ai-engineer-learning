@@ -54,3 +54,11 @@ test('fails when the stream ends without a done event', async () => {
   backendSends('event: delta\ndata: {"text":"a"}\n\n')
   await assert.rejects(run(), /broke off/)
 })
+
+test('reports the tools that the backend used', async () => {
+  const use = { name: 'look_up_order', arguments: '{}', result: '{}' }
+  backendSends(`event: tool\ndata: ${JSON.stringify(use)}\n\n${DONE}`)
+  const uses = []
+  await streamChat([], 0, new AbortController().signal, () => {}, (tool) => uses.push(tool))
+  assert.deepEqual(uses, [use])
+})

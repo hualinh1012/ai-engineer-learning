@@ -24,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
  * The whole "AI integration": one HTTP POST. {@link #complete} waits for the full answer (Day 1),
  * {@link #stream} hands over each piece as the model writes it (Day 2),
  * {@link #completeJson} asks for an answer that follows a JSON schema (Day 3).
+ * A stream can also offer tools, and then return the calls that the model asks for (Day 4).
  * The call is stateless. The model knows only what is in {@code messages}.
  */
 @Component
@@ -48,7 +49,7 @@ public class LlmClient {
     }
 
     public LlmReply complete(List<ChatMessage> messages, double temperature) {
-        return complete(request(messages, temperature, false, null));
+        return complete(request(messages, temperature, false, null, List.of()));
     }
 
     /**
@@ -57,7 +58,7 @@ public class LlmClient {
      */
     public LlmReply completeJson(List<ChatMessage> messages, String schemaName, Map<String, Object> schema) {
         var format = new ResponseFormat("json_schema", new JsonSchema(schemaName, true, schema));
-        return complete(request(messages, 0, false, format));
+        return complete(request(messages, 0, false, format, List.of()));
     }
 
     private LlmReply complete(CompletionRequest request) {
@@ -80,7 +81,8 @@ public class LlmClient {
                 choice.finishReason(),
                 usage.promptTokens(),
                 usage.completionTokens(),
-                latencyMs);
+                latencyMs,
+                List.of());
     }
 
     /**
@@ -88,12 +90,18 @@ public class LlmClient {
      * If {@code onText} throws, the connection closes, and that is what makes the model stop.
      */
     public LlmReply stream(List<ChatMessage> messages, double temperature, Consumer<String> onText) {
+        return stream(messages, temperature, List.of(), onText);
+    }
+
+    /** Offers the tools too. The reply then holds text, tool calls or both. It never runs a tool. */
+    public LlmReply stream(List<ChatMessage> messages, double temperature,
+            List<ToolDefinition> tools, Consumer<String> onText) {
         long start = System.nanoTime();
         try {
             return http.post()
                     .uri("/chat/completions")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(request(messages, temperature, true, null))
+                    .body(request(messages, temperature, true, null, tools))
                     // "false": we close the body. Spring would first read the rest of the answer.
                     .exchange((sent, response) -> {
                         try (var body = response.getBody()) {
@@ -115,6 +123,7 @@ public class LlmClient {
     /** Reads server-sent events: lines of "data: {json}", with "data: [DONE]" at the end. */
     private LlmReply readStream(InputStream body, long start, Consumer<String> onText) throws IOException {
         var content = new StringBuilder();
+        var toolCalls = new ToolCallAssembler();
         String finishReason = null;
         var usage = new Usage(0, 0);
 
@@ -143,6 +152,16 @@ public class LlmClient {
                     if (choice.finishReason() != null) {
                         finishReason = choice.finishReason();
                     }
+                    if (choice.delta() != null && choice.delta().toolCalls() != null) {
+                        for (var call : choice.delta().toolCalls()) {
+                            var function = call.function();
+                            toolCalls.add(
+                                    call.index() == null ? 0 : call.index(),
+                                    call.id(),
+                                    function == null ? null : function.name(),
+                                    function == null ? null : function.arguments());
+                        }
+                    }
                     var text = choice.delta() == null ? null : choice.delta().content();
                     if (text != null && !text.isEmpty()) {
                         content.append(text);
@@ -167,12 +186,13 @@ public class LlmClient {
             throw new IllegalStateException("The model's answer broke off");
         }
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
-        return new LlmReply(
-                content.toString(), finishReason, usage.promptTokens(), usage.completionTokens(), latencyMs);
+        return new LlmReply(content.toString(), finishReason,
+                usage.promptTokens(), usage.completionTokens(), latencyMs, toolCalls.finish());
     }
 
     private CompletionRequest request(
-            List<ChatMessage> messages, double temperature, boolean stream, ResponseFormat format) {
+            List<ChatMessage> messages, double temperature, boolean stream, ResponseFormat format,
+            List<ToolDefinition> tools) {
         var effort = props.reasoningEffort();
         return new CompletionRequest(
                 props.model(),
@@ -182,7 +202,8 @@ public class LlmClient {
                 effort == null || effort.isBlank() ? null : effort,
                 stream ? true : null,
                 stream ? new StreamOptions(true) : null,
-                format);
+                format,
+                tools.isEmpty() ? null : tools);
     }
 
     // The wire format of an OpenAI-compatible /chat/completions endpoint.
@@ -196,7 +217,8 @@ public class LlmClient {
             @JsonProperty("reasoning_effort") String reasoningEffort,
             Boolean stream,
             @JsonProperty("stream_options") StreamOptions streamOptions,
-            @JsonProperty("response_format") ResponseFormat responseFormat) {
+            @JsonProperty("response_format") ResponseFormat responseFormat,
+            List<ToolDefinition> tools) {
     }
 
     record ResponseFormat(String type, @JsonProperty("json_schema") JsonSchema jsonSchema) {
@@ -215,7 +237,10 @@ public class LlmClient {
     record StreamChoice(Delta delta, @JsonProperty("finish_reason") String finishReason) {
     }
 
-    record Delta(String content) {
+    record Delta(String content, @JsonProperty("tool_calls") List<ToolCallPiece> toolCalls) {
+    }
+
+    record ToolCallPiece(Integer index, String id, ToolCall.Function function) {
     }
 
     record CompletionResponse(List<Choice> choices, Usage usage) {

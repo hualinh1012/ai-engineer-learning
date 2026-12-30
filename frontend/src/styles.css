@@ -75,3 +75,6 @@ button:disabled { opacity: 0.55; }
 .extraction dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; }
 .extraction dt, .extraction small { color: var(--muted); }
 .extraction dd { margin: 0; overflow-wrap: anywhere; }
+
+.chat details { margin-bottom: 6px; font-size: 0.85rem; color: var(--muted); }
+.chat summary { cursor: pointer; }

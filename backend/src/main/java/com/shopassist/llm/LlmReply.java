@@ -1,10 +1,13 @@
 package com.shopassist.llm;
 
-/** What we keep from a model call: the text, and what it cost. */
+import java.util.List;
+
+/** What we keep from a model call: the text, what it cost, and the tools it asks for. */
 public record LlmReply(
         String content,
         String finishReason,
         int promptTokens,
         int completionTokens,
-        long latencyMs) {
+        long latencyMs,
+        List<ToolCall> toolCalls) {
 }
