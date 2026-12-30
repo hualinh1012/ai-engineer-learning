@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: shopassist
+
+# Any OpenAI-compatible endpoint works. The defaults use Ollama on your machine.
+llm:
+  base-url: ${LLM_BASE_URL:http://localhost:11434/v1}
+  api-key: ${LLM_API_KEY:ollama}
+  model: ${LLM_MODEL:qwen3:8b}
+  # "none" turns off the model's thinking step, for speed. Set it to empty to
+  # leave the field out, which some cloud providers and models need.
+  reasoning-effort: ${LLM_REASONING_EFFORT:none}
+  timeout: 120s

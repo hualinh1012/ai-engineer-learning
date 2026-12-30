@@ -1,0 +1,139 @@
+# ShopAssist: AI engineering course for Java engineers
+
+Dec 30, 2026 · @Linh
+
+## How the course works
+
+In 20 sessions you build ShopAssist, a support assistant for a made-up electronics store. It answers policy questions, looks up orders and processes refunds with human approval.
+
+- **Pace:** 60–90 minutes a session, five sessions a week, so about four weeks.
+- **Rhythm:** read the concept (15 min), build (45 min), break it on purpose (10 min), then answer the checkpoint questions (10 min).
+- **Rule:** each idea is built by hand before a framework does it for you.
+- **Running example:** order #8841, a pair of X200 headphones that stopped charging after 5 weeks.
+
+To start a session, write “Day 2” in the chat. Paste your checkpoint answers or your code and you get a review before the next lesson.
+
+## Stack and versions
+
+These are the newest stable releases found on 30 December 2026, with one exception: Java 25 is the newest LTS, chosen over the short-lived Java 27.
+
+| Part | Version | First used | Role |
+| --- | --- | --- | --- |
+| Java | 25 LTS | Day 1 | Language |
+| Spring Boot | 4.2.1 | Day 1 | Backend |
+| React | 19.3.1 | Day 1 | Chat page |
+| Vite and TypeScript | 8.4.6 and 7.1.2 | Day 1 | Frontend build |
+| Ollama with `qwen3:8b` | Current | Day 1 | Free local model; any OpenAI-compatible provider also works |
+| Spring AI | [2.1.1](https://docs.spring.io/spring-ai/reference/upgrade-notes.html) | Day 5 | Main AI framework, [built on Spring Boot 4.2](https://spring.io/blog/2026/11/20/spring-ai-2-1-0-GA-available-now/) |
+| PostgreSQL with pgvector | Set on Day 7 | Day 7 | Vector database |
+| LangChain4j | 1.25.1 | Day 13 | LangChain’s ideas in Java |
+| LangGraph4j | [1.9.7](https://github.com/langgraph4j/langgraph4j/releases) | Day 14 | LangGraph’s ideas in Java |
+
+LangChain and LangGraph themselves are Python and JavaScript libraries. LangChain4j and LangGraph4j are separate community projects that bring the same ideas to Java.
+
+**Open question:** the LangGraph4j release notes do not say whether 1.9.7 works with Spring AI 2.1. Day 14 therefore starts with a small compatibility test. Its core graph engine can be used without that integration if the test fails.
+
+## The 20-day plan
+
+![Diagram: Spring Boot sits between the model and everything it can touch (ShopAssist after Day 20)](images/chart-924aef1bcece2bf2.png)
+
++ React app · Chat and approval pages
++ Spring Boot backend (highlighted) · Refund rules and access checks · Spring AI: prompts, tools, RAG · LangGraph4j: refund workflow · Evals and traces
++ LLM · Understands and writes
++ pgvector · Policies and manuals
++ Order data
++ Human approver
++ React app → Spring Boot backend
++ Spring Boot backend → LLM
++ Spring Boot backend → pgvector
++ Spring Boot backend → Order data
++ Spring Boot backend → Human approver
+
+Each session adds one piece of this system and leaves you with something that runs.
+
+### Week 1: LLMs, by hand first
+
+- [x] **Day 1: Your first model call.** Plain HTTP, tokens, temperature, statelessness.
+- [ ] **Day 2: Streaming.** Show the answer in React as it is written, with cancel and timeouts.
+- [ ] **Day 3: Structured output.** Turn a customer message into a typed Java record, and handle bad output.
+- [ ] **Day 4: Tool calling by hand.** Write the loop that lets the model look up order #8841.
+- [ ] **Day 5: Spring AI.** Replace your own code with `ChatClient` and `@Tool`, and see what it hides.
+
+### Week 2: Vector database and RAG
+
+- [ ] **Day 6: Embeddings.** Compute similarity in plain Java, with no database.
+- [ ] **Day 7: pgvector.** Store, index and filter vectors in PostgreSQL.
+- [ ] **Day 8: First RAG.** Split the store’s policies into chunks and answer from them.
+- [ ] **Day 9: Better retrieval.** Hybrid search, metadata filters, reranking and citations.
+- [ ] **Day 10: Evals.** Build a 30-question test set and measure Day 8 against Day 9.
+
+### Week 3: LangChain and LangGraph ideas in Java
+
+- [ ] **Day 11: Conversation memory.** Session storage and what to do when history gets too long.
+- [ ] **Day 12: Safety.** Prompt injection, authorization and personal data.
+- [ ] **Day 13: LangChain4j.** Rebuild one feature and compare it with Spring AI.
+- [ ] **Day 14: LangGraph4j.** Model the refund process as state, nodes and edges.
+- [ ] **Day 15: Human approval.** Pause a refund of $100 or more, resume it later, never pay twice.
+
+### Week 4: The architect’s view
+
+- [ ] **Day 16: MCP.** Expose the order lookup as a standard tool server.
+- [ ] **Day 17: Observability.** Trace each step, and track tokens, cost and latency.
+- [ ] **Day 18: Semantic Kernel.** Map its concepts to what you built, and compare Microsoft Agent Framework.
+- [ ] **Day 19: Production.** Fallback models, rate limits, caching and release checks.
+- [ ] **Day 20: Capstone.** Demo the full refund flow and write the architecture decision record.
+
+## Day 1: Your first model call
+
+Today you learn that an LLM is a stateless HTTP service that predicts text. Everything later in the course works around that fact.
+
+### Concept (15 min)
+
+- **Token:** the unit a model reads and writes, often a piece of a word. Price and speed depend on tokens, not characters.
+- **Messages:** each request carries a list with roles. `system` holds your instructions, `user` the customer’s words, and `assistant` earlier answers.
+- **Stateless:** the model keeps nothing between calls. To “remember”, your app sends the earlier messages again.
+- **Context window:** the most tokens one request can hold, counting both input and output.
+- **Temperature:** how freely the model picks less likely tokens. A value of 0 is steadier but does not guarantee identical answers.
+- **Hallucination:** a fluent answer with no basis. The model has no built-in signal for “I was never told this”.
+
+### Build (45 min)
+
+1. Unzip the Day 1 project and follow `README.md` to start the model, backend and frontend.
+2. Read `LlmClient.java`. The whole AI integration is one POST request.
+3. Read `ChatController.java`. Note that the server adds the system prompt and rejects a `system` role from the browser.
+4. Read `submit` in `App.tsx`. One line decides what the model remembers.
+5. Open http://localhost:5173 and send a message. Check the token counts under the answer.
+
+### Break it on purpose (10 min)
+
+| Experiment | Do this | Look for |
+| --- | --- | --- |
+| 1. No memory | Keep “Send history” off. Say “My X200 headphones stopped charging”, then ask “Which product did I mention?” | The second request has no way to know |
+| 2. Memory has a price | Turn “Send history” on and send five short messages | Input tokens grow with every turn |
+| 3. Invented policy | Clear the chat. Ask “How many days do I have to return defective headphones?” three times at temperature 1.5 | Any number of days is made up, because the prompt has no policy |
+| 4. The fix | Add “Defective items can be refunded within 60 days of delivery.” to `SYSTEM_PROMPT`, restart and ask again | The answer now has a source |
+
+Experiment 4 is RAG in its smallest form: put the right text in the prompt. Week 2 is about finding that text automatically among thousands of pages.
+
+### Checkpoint (10 min)
+
+Answer in your own words and paste the answers in the chat for review.
+
+1. A chat has 30 turns. Why does turn 30 cost more than turn 1, and what are two ways to limit that?
+2. Why must the backend reject a `system` message from the browser?
+3. Your manager says “set temperature to 0 and it will stop making things up”. What do you reply?
+4. The store has 2,000 pages of policies and manuals. Why not put all of them in the system prompt?
+
+**Stretch task:** `finishReason` tells you why the model stopped. Lower `MAX_OUTPUT_TOKENS` to 20, see what changes, and decide what the page should show the customer.
+
+## Learning log
+
+Add a row after each session. The last column becomes the input for your Day 20 decision record.
+
+| Day | What surprised me | Still unclear | Would I use this at work? |
+| --- | --- | --- | --- |
+| 1 |  |  |  |
+| 2 |  |  |  |
+| 3 |  |  |  |
+| 4 |  |  |  |
+| 5 |  |  |  |
